@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   assistantProviderCheckResult,
   hasOpenAIIntegration,
+  safeProviderErrorMetadata,
 } from "../lib/assistant-config";
 
 test("OpenAI integration requires both server-side settings", () => {
@@ -46,4 +47,21 @@ test("provider check response contains only safe state, never configuration valu
     reachable: false,
     code: "rate_limited",
   });
+});
+
+test("provider error logs retain status and safe identifiers, not raw messages", () => {
+  assert.deepEqual(
+    safeProviderErrorMetadata({
+      status: 400,
+      code: "unsupported_value",
+      param: "reasoning_effort",
+      message: "api_key=do-not-log",
+    }),
+    {
+      providerStatus: 400,
+      providerCode: "unsupported_value",
+      providerParam: "reasoning_effort",
+    },
+  );
+  assert.deepEqual(safeProviderErrorMetadata(new Error("private details")), {});
 });

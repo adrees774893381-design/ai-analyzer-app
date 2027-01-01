@@ -3,9 +3,7 @@ import { TranscribeAssistantAudioBody } from "@workspace/api-zod";
 import type { z } from "zod";
 import { Buffer } from "node:buffer";
 import {
-  assistantProviderCheckResult,
   hasOpenAIIntegration,
-  type AssistantProviderCheckCode,
   safeProviderErrorMetadata,
 } from "../lib/assistant-config";
 import {

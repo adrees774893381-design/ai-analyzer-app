@@ -41,9 +41,11 @@ export function safeProviderErrorMetadata(error: unknown): SafeProviderErrorMeta
     typeof value === "string" && /^[a-zA-Z0-9_.:\[\]-]{1,80}$/.test(value)
       ? value
       : undefined;
-  return {
-    providerStatus: typeof record.status === "number" ? record.status : undefined,
-    providerCode: safeToken(record.code),
-    providerParam: safeToken(record.param),
-  };
+  const metadata: SafeProviderErrorMetadata = {};
+  if (typeof record.status === "number") metadata.providerStatus = record.status;
+  const code = safeToken(record.code);
+  const param = safeToken(record.param);
+  if (code) metadata.providerCode = code;
+  if (param) metadata.providerParam = param;
+  return metadata;
 }

@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.musaaed.ai",
+      "versionCode": 1,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.CAMERA",
