@@ -9,7 +9,7 @@ Arabic-first Android assistant (mobile app in `artifacts/musaaed-ai`). Setup, li
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- Required env: `DATABASE_URL` — Postgres connection string; API AI calls also require the Replit-managed `AI_INTEGRATIONS_OPENAI_*` server variables.
 
 ## Stack
 
@@ -26,9 +26,12 @@ _Populate as you build — short repo map plus pointers to the source-of-truth f
 
 ## Architecture decisions
 
-- The app calls the user's own OpenAI-compatible provider directly; no backend. Key lives in SecureStore, bound to its base URL.
-- Safety rules are enforced in `lib/policy.ts` and the Kotlin service, never left to the model.
-- The accessibility module (`modules/musaaed-accessibility`) exists only in a custom Android build; Expo Go gets `null`.
+- MUSAAED AI calls the existing API server for chat and transcription. The server uses Replit-managed OpenAI integration secrets; the app contains no provider key or direct provider request.
+- Conversation history stays in device AsyncStorage; the API server does not persist chats or tool results.
+- Safety rules are enforced in `artifacts/musaaed-ai/lib/policy.ts` and the Kotlin service, never left to the model. Screen actions require per-step user approval; messaging is prepared but not sent.
+- The local Android Accessibility Service is only available in a custom native build. The user must opt in and enable it manually in Android Settings; Expo Go gets `null`.
+- The APK workflow is unverified and has not produced an artifact. Replit workspace currently lacks Android SDK/Java/Gradle, and no GitHub repository is connected.
+- Do not publish the app or API or change project visibility without an explicit user request.
 
 ## Product
 

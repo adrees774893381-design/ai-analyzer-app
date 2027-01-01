@@ -12,6 +12,7 @@ import { I18nManager } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { setBaseUrl } from '@workspace/api-client-react';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AssistantProvider } from '@/contexts/AssistantContext';
@@ -20,6 +21,10 @@ import { useColors } from '@/hooks/useColors';
 // Layouts set right-to-left explicitly, so stop Arabic phones mirroring them back.
 I18nManager.allowRTL(false);
 SplashScreen.preventAutoHideAsync();
+const apiBaseUrl =
+  process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
+  (process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : null);
+setBaseUrl(apiBaseUrl);
 
 export default function RootLayout() {
   const c = useColors();

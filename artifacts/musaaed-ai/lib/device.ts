@@ -39,7 +39,7 @@ export async function execute(name: ToolName, args: Args): Promise<string> {
         throw new Error(`لا أعرف تطبيق «${args.app}». المتاح: ${KNOWN_APPS.map((a) => a.label).join('، ')}.`);
       }
       try {
-        IntentLauncher.openApplication(app.packageName);
+        await IntentLauncher.openApplication(app.packageName);
       } catch {
         throw new Error(`تعذر فتح ${app.label}. قد لا يكون مثبتًا أو يمنع Android الوصول إليه.`);
       }

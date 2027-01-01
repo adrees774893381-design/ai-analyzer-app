@@ -1,7 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { Image } from 'expo-image';
+import { File } from 'expo-file-system';
 import { useRouter } from 'expo-router';
+import { transcribeAssistantAudio } from '@workspace/api-client-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -11,7 +13,6 @@ import { Button, font, Header, IconButton, T } from '@/components/ui';
 import { useAssistant, type Message, type Step } from '@/contexts/AssistantContext';
 import { useColors } from '@/hooks/useColors';
 import { openSettingsPage } from '@/lib/device';
-import { transcribe } from '@/lib/provider';
 
 const STATUS = { thinking: 'يفكّر', waiting: 'بانتظار موافقتك', running: 'قيد التنفيذ', done: 'اكتملت', failed: 'تعذرت', cancelled: 'أُلغيت' };
 const STEP_ICON = { waiting: 'shield', running: 'loader', done: 'check-circle', failed: 'alert-circle', rejected: 'x-circle' } as const;
@@ -69,7 +70,9 @@ export default function ChatScreen() {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { ready, current, busy, config, send, cancel, newChat } = useAssistant();
+  const {
+    ready, current, busy, assistantStatus, statusLoading, statusError, send, cancel, newChat,
+  } = useAssistant();
   const [draft, setDraft] = useState('');
   const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
@@ -88,11 +91,22 @@ export default function ChatScreen() {
       await recorder.stop();
       await setAudioModeAsync({ allowsRecording: false });
       if (!recorder.uri) throw new Error('لم يُحفظ التسجيل.');
-      const text = await transcribe(config, recorder.uri);
+      const file = new File(recorder.uri);
+      if (file.size && file.size > 8 * 1024 * 1024) {
+        throw new Error('التسجيل أطول أو أكبر من الحد المدعوم. سجّل أمرًا أقصر.');
+      }
+      const extension = file.extension.toLowerCase();
+      const format = extension === '.wav' ? 'wav' : extension === '.mp3' ? 'mp3' : 'mp4';
+      const { text } = await transcribeAssistantAudio({
+        audioBase64: await file.base64(),
+        format,
+      });
       if (text) setDraft((d) => (d ? `${d} ${text}` : text));
       else setNotice({ text: 'لم أسمع كلامًا واضحًا.' });
     } catch (e) {
-      setNotice({ text: e instanceof Error && /[\u0600-\u06FF]/.test(e.message) ? e.message : 'تعذر تحويل الصوت إلى نص.' });
+      const raw = e instanceof Error ? e.message : '';
+      const arabicDetail = raw.match(/:\s*([\u0600-\u06FF].*)$/)?.[1]?.trim();
+      setNotice({ text: arabicDetail || (e instanceof Error && /[\u0600-\u06FF]/.test(raw) ? raw : 'تعذر تحويل الصوت. راجع حالة اتصال الخادم في الإعدادات.') });
     }
     setVoice('idle');
   };
@@ -100,7 +114,12 @@ export default function ChatScreen() {
   const startRecording = async () => {
     setNotice(null);
     if (Platform.OS === 'web') return setNotice({ text: 'الإدخال الصوتي يعمل على الهاتف فقط.' });
-    if (!config.apiKey) return setNotice({ text: 'الصوت يحتاج مفتاح API لمزوّد يدعم تحويل الكلام. أضفه من الإعدادات.' });
+    if (!assistantStatus?.available) {
+      return setNotice({
+        text: statusLoading ? 'أتحقق من اتصال الخادم أولًا.' : 'خدمة الصوت غير مهيّأة. تحقق من اتصال الخادم في الإعدادات.',
+        settings: true,
+      });
+    }
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) {
@@ -128,13 +147,29 @@ export default function ChatScreen() {
 
   return (
     <View style={[styles.flex, { backgroundColor: c.background }]}>
-      <Header title="مساعد" actions={
+      <Header title="مساعد – MUSAAED AI" actions={
         <>
           <IconButton icon="edit" label="محادثة جديدة" onPress={newChat} disabled={busy} />
           <IconButton icon="clock" label="السجل" onPress={() => router.push('/history')} />
           <IconButton icon="settings" label="الإعدادات" onPress={() => router.push('/settings')} />
         </>
       } />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="حالة اتصال مساعد، اضغط لفتح الإعدادات"
+        onPress={() => router.push('/settings')}
+        style={[styles.connection, { borderBottomColor: c.border }]}
+      >
+        <View style={[styles.statusDot, {
+          backgroundColor: assistantStatus?.available ? c.primary : statusLoading ? c.accent : c.destructive,
+        }]} />
+        <T muted style={[styles.small, styles.flex]}>
+          {statusLoading ? 'جارٍ فحص خادم مساعد'
+            : assistantStatus?.available ? 'الخادم مُهيّأ — اتصال المزوّد الفعلي يظهر عند إرسال الطلب'
+              : assistantStatus ? 'خدمة الذكاء غير مهيّأة على الخادم'
+                : statusError || 'تعذر فحص اتصال الخادم'}
+        </T>
+      </Pressable>
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         {data.length === 0 ? (
           <View style={styles.empty}>
@@ -165,6 +200,7 @@ export default function ChatScreen() {
           <View style={styles.inputRow}>
             <TextInput
               testID="command-input" value={draft} onChangeText={setDraft} multiline
+              maxLength={12000}
               placeholder="اكتب أمرك هنا" placeholderTextColor={c.mutedForeground}
               style={[styles.input, { color: c.foreground, backgroundColor: c.card, borderColor: c.border }]} />
             <Pressable
@@ -201,6 +237,8 @@ const styles = StyleSheet.create({
   reply: { alignSelf: 'flex-end', width: '92%', borderWidth: 1, borderRadius: 18, borderTopRightRadius: 4, padding: 12, gap: 8 },
   step: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 8 },
   composer: { paddingHorizontal: 12, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  connection: { minHeight: 34, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row-reverse', alignItems: 'center', gap: 8 },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
   inputRow: { flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 },
   input: { flex: 1, minHeight: 48, maxHeight: 120, borderWidth: 1, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, fontFamily: font.regular, fontSize: 15, textAlign: 'right', writingDirection: 'rtl' },
   round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },

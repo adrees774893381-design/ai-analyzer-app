@@ -39,21 +39,47 @@ class MusaaedAccessibilityService : AccessibilityService() {
         launch == null -> done(false, "التطبيق غير مثبت.")
         else -> {
           busy = true
-          startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          handler.postDelayed({
-            val result = try { perform(action, target, argument) }
-              catch (e: Exception) { Pair(false, "تعذر تنفيذ الإجراء.") }
-            handler.postDelayed({
-              packageManager.getLaunchIntentForPackage(packageName)?.let {
-                startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-              }
-              busy = false
-              done(result.first, result.second)
-            }, 700)
-          }, 1800)
+          try {
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitForTarget(action, target, argument, done, 20)
+          } catch (e: Exception) {
+            busy = false
+            done(false, "تعذر فتح التطبيق المحدد.")
+          }
         }
       }
     }
+  }
+
+  private fun waitForTarget(
+    action: String,
+    target: String,
+    argument: String,
+    done: (Boolean, String) -> Unit,
+    attemptsLeft: Int
+  ) {
+    handler.postDelayed({
+      if (rootInActiveWindow?.packageName?.toString() == target) {
+        val result = try { perform(action, target, argument) }
+          catch (e: Exception) { Pair(false, "تعذر تنفيذ الإجراء.") }
+        handler.postDelayed({
+          try {
+            packageManager.getLaunchIntentForPackage(packageName)?.let {
+              startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+          } catch (e: Exception) {
+            // Keep the original action result; Android may prevent returning to the app.
+          }
+          busy = false
+          done(result.first, result.second)
+        }, 700)
+      } else if (attemptsLeft > 0) {
+        waitForTarget(action, target, argument, done, attemptsLeft - 1)
+      } else {
+        busy = false
+        done(false, "لم تظهر شاشة التطبيق المحدد ضمن المهلة.")
+      }
+    }, 250)
   }
 
   private fun perform(action: String, target: String, argument: String): Pair<Boolean, String> {

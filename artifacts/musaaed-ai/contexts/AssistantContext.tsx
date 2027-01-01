@@ -1,13 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
-import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { getAssistantStatus, sendAssistantChat } from '@workspace/api-client-react';
+import type { AssistantInputMessage, AssistantStatus } from '@workspace/api-client-react';
 
 import { parseLocalCommand } from '@/lib/commands';
 import { execute, installedApps, isServiceEnabled } from '@/lib/device';
 import { describe, needsConfirmation, validate, warningFor, type Args, type ToolName } from '@/lib/policy';
-import { complete, DEFAULT_CONFIG, SYSTEM_PROMPT, type ApiMessage, type ProviderConfig } from '@/lib/provider';
 
 export type Step = { id: string; label: string; warning?: string; status: 'waiting' | 'running' | 'done' | 'failed' | 'rejected'; note?: string };
 export type Message = {
@@ -20,7 +19,6 @@ export type Message = {
 export type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
 
 const CHATS_KEY = 'musaaed.conversations.v1';
-const CONFIG_KEY = 'musaaed.provider.v1';
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 const emptyChat = (): Conversation => ({ id: newId(), title: 'محادثة جديدة', updatedAt: Date.now(), messages: [] });
 
@@ -29,14 +27,16 @@ type Value = {
   conversations: Conversation[];
   current: Conversation;
   busy: boolean;
-  config: ProviderConfig;
+  assistantStatus: AssistantStatus | null;
+  statusLoading: boolean;
+  statusError: string;
+  refreshStatus(): Promise<void>;
   send(text: string): Promise<void>;
   decide(approved: boolean): void;
   cancel(): void;
   newChat(): void;
   openChat(id: string): void;
   deleteChat(id: string): void;
-  saveConfig(next: ProviderConfig): Promise<void>;
 };
 
 const Ctx = createContext<Value | null>(null);
@@ -52,10 +52,25 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState<Conversation>(emptyChat);
   const [busy, setBusy] = useState(false);
-  const [config, setConfig] = useState<ProviderConfig>(DEFAULT_CONFIG);
+  const [assistantStatus, setAssistantStatus] = useState<AssistantStatus | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [statusError, setStatusError] = useState('');
   const pending = useRef<((ok: boolean) => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
   const running = useRef(false);
+
+  const refreshStatus = useCallback(async () => {
+    setStatusLoading(true);
+    setStatusError('');
+    try {
+      setAssistantStatus(await getAssistantStatus());
+    } catch {
+      setAssistantStatus(null);
+      setStatusError('تعذر الوصول إلى خادم مساعد. تحقق من اتصال الشبكة ورابط الخادم.');
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -74,16 +89,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
           if (saved[0]) setCurrent(saved[0]);
         }
       } catch {}
-      try {
-        // SecureStore is unavailable on web; there the key lives in memory only.
-        if (Platform.OS !== 'web') {
-          const raw = await SecureStore.getItemAsync(CONFIG_KEY);
-          if (raw) setConfig({ ...DEFAULT_CONFIG, ...JSON.parse(raw) });
-        }
-      } catch {}
       setReady(true);
     })();
   }, []);
+
+  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
 
   const persist = (list: Conversation[]) => {
     AsyncStorage.setItem(CHATS_KEY, JSON.stringify(list.slice(0, 50))).catch(() => {});
@@ -173,37 +183,39 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       if (local) {
         const result = await runTool(local.name, local.args);
         patch({ status: finalStatus(), text: result });
-      } else if (!config.apiKey) {
-        patch({ status: 'failed', text: 'لفهم هذا الطلب أضف مفتاح API من الإعدادات. بدون مفتاح أستطيع: «افتح يوتيوب»، «ابحث عن ...»، «اتصل ...».' });
       } else {
-        const messages: ApiMessage[] = [
-          { role: 'system', content: SYSTEM_PROMPT },
-          ...history.filter((m) => m.text).map((m): ApiMessage => ({ role: m.role, content: m.text })),
+        const messages: AssistantInputMessage[] = [
+          ...history.filter((m) => m.text).map((m): AssistantInputMessage => ({ role: m.role, content: m.text })),
           { role: 'user', content: text },
         ];
         let answered = false;
         for (let round = 0; round < 5 && !answered && !controller.signal.aborted; round++) {
-          const answer = await complete(config, messages, isServiceEnabled(), controller.signal);
-          if (!answer.tool_calls?.length) {
-            patch({ status: finalStatus(), text: answer.content?.trim() || 'انتهيت.' });
+          const answer = await sendAssistantChat(
+            { messages, screenControlsAvailable: isServiceEnabled() },
+            { signal: controller.signal },
+          );
+          if (!answer.toolCalls.length) {
+            patch({ status: finalStatus(), text: answer.content.trim() || 'انتهيت.' });
             answered = true;
             break;
           }
-          messages.push(answer);
-          for (const call of answer.tool_calls) {
+          messages.push({ role: 'assistant', content: answer.content, toolCalls: answer.toolCalls });
+          for (const call of answer.toolCalls) {
             let args: Args = {};
-            try { args = JSON.parse(call.function.arguments || '{}') ?? {}; } catch {}
-            const result = controller.signal.aborted ? 'ألغى المستخدم المهمة.' : await runTool(call.function.name, args);
-            messages.push({ role: 'tool', tool_call_id: call.id, content: result });
+            try { args = JSON.parse(call.arguments || '{}') ?? {}; } catch {}
+            const result = controller.signal.aborted ? 'ألغى المستخدم المهمة.' : await runTool(call.name, args);
+            messages.push({ role: 'tool', toolCallId: call.id, content: result });
           }
         }
         if (controller.signal.aborted) patch({ status: 'cancelled', text: 'أُلغيت المهمة.' });
         else if (!answered) patch({ status: 'failed', text: 'توقفت بعد خمس خطوات. قسّم الطلب إلى أجزاء أصغر.' });
       }
     } catch (error) {
+      const raw = error instanceof Error ? error.message : '';
+      const arabicDetail = raw.match(/:\s*([\u0600-\u06FF].*)$/)?.[1]?.trim();
       patch(controller.signal.aborted
         ? { status: 'cancelled', text: 'أُلغيت المهمة.' }
-        : { status: 'failed', text: error instanceof Error && /[\u0600-\u06FF]/.test(error.message) ? error.message : 'تعذر الاتصال. تحقق من الإنترنت وعنوان المزوّد.' });
+        : { status: 'failed', text: arabicDetail || 'تعذر الاتصال بخادم مساعد أو خدمة الذكاء الاصطناعي. راجع حالة الاتصال في الإعدادات.' });
     } finally {
       running.current = false;
       setBusy(false);
@@ -216,7 +228,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: Value = {
-    ready, conversations, current, busy, config, send, cancel,
+    ready, conversations, current, busy, assistantStatus, statusLoading, statusError, refreshStatus, send, cancel,
     decide: (approved) => pending.current?.(approved),
     newChat: () => { if (!running.current) setCurrent(emptyChat()); },
     openChat: (id) => {
@@ -231,10 +243,6 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
       if (current.id === id) setCurrent(emptyChat());
-    },
-    saveConfig: async (next) => {
-      if (Platform.OS !== 'web') await SecureStore.setItemAsync(CONFIG_KEY, JSON.stringify(next));
-      setConfig(next);
     },
   };
 

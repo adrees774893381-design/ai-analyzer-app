@@ -1,4 +1,4 @@
-// App catalogue and the few commands that work without an API key.
+// App catalogue and local commands that do not need the AI server.
 
 export type AppEntry = { label: string; packageName: string };
 

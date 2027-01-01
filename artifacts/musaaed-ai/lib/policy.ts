@@ -39,6 +39,7 @@ export function validate(name: string, args: Args): string | null {
   if (name === 'dial' && !isPhone(args.number)) return 'رقم الهاتف غير صالح.';
   if (name === 'compose_message') {
     if (!['sms', 'whatsapp', 'email'].includes(args.channel)) return 'قناة المراسلة غير مدعومة.';
+    if (args.channel !== 'email' && !args.to?.trim()) return 'أدخل رقم المستلم قبل تجهيز الرسالة.';
     if (args.channel !== 'email' && args.to && !isPhone(args.to)) return 'اكتب رقم المستلم بصيغة دولية.';
   }
   if (name === 'scroll' && !['up', 'down'].includes(args.direction)) return 'اتجاه التمرير غير صالح.';
@@ -52,7 +53,7 @@ export function validate(name: string, args: Args): string | null {
  */
 export function needsConfirmation(name: ToolName, tainted: boolean): boolean {
   if (tainted) return true;
-  return !['open_app', 'web_search', 'open_settings', 'scroll'].includes(name);
+  return !['open_app', 'web_search'].includes(name);
 }
 
 const RISKY = /(ارسال|إرسال|أرسل|ارسل|شراء|اشتر|ادفع|دفع|تحويل|حوّل|حذف|احذف|مسح|تأكيد|send|buy|pay|purchase|transfer|delete|remove|confirm|order|subscribe)/i;
