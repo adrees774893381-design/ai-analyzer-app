@@ -11,6 +11,12 @@ export type AssistantProviderCheck = {
   code: AssistantProviderCheckCode;
 };
 
+export type SafeProviderErrorMetadata = {
+  providerStatus?: number;
+  providerCode?: string;
+  providerParam?: string;
+};
+
 export function hasOpenAIIntegration(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
     env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() &&
@@ -25,5 +31,19 @@ export function assistantProviderCheckResult(
     configured: code !== "missing_configuration",
     reachable: code === "ready",
     code,
+  };
+}
+
+export function safeProviderErrorMetadata(error: unknown): SafeProviderErrorMetadata {
+  if (typeof error !== "object" || error === null) return {};
+  const record = error as Record<string, unknown>;
+  const safeToken = (value: unknown) =>
+    typeof value === "string" && /^[a-zA-Z0-9_.:\[\]-]{1,80}$/.test(value)
+      ? value
+      : undefined;
+  return {
+    providerStatus: typeof record.status === "number" ? record.status : undefined,
+    providerCode: safeToken(record.code),
+    providerParam: safeToken(record.param),
   };
 }
