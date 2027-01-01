@@ -16,6 +16,23 @@ export interface AssistantStatus {
   transcriptionModel: string;
 }
 
+export type AssistantProviderCheckCode = typeof AssistantProviderCheckCode[keyof typeof AssistantProviderCheckCode];
+
+
+export const AssistantProviderCheckCode = {
+  ready: 'ready',
+  missing_configuration: 'missing_configuration',
+  provider_unavailable: 'provider_unavailable',
+  rate_limited: 'rate_limited',
+  empty_response: 'empty_response',
+} as const;
+
+export interface AssistantProviderCheck {
+  configured: boolean;
+  reachable: boolean;
+  code: AssistantProviderCheckCode;
+}
+
 export interface AssistantToolCall {
   id: string;
   name: string;

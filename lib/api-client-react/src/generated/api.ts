@@ -27,6 +27,7 @@ import type {
 import type {
   AssistantChatInput,
   AssistantChatResponse,
+  AssistantProviderCheck,
   AssistantStatus,
   AssistantTranscription,
   AssistantTranscriptionInput,
@@ -294,6 +295,82 @@ export function useGetAssistantStatus<TData = Awaited<ReturnType<typeof getAssis
 
 
 
+
+export const getVerifyAssistantProviderUrl = () => {
+
+
+
+
+  return `/api/assistant/verify`
+}
+
+/**
+ * Performs a minimal model request and returns only a safe connection state; never returns credentials or the model response.
+ * @summary Send a short test request to the configured AI provider
+ */
+export const verifyAssistantProvider = async ( options?: Parameters<typeof customFetch>[1]): Promise<AssistantProviderCheck> => {
+
+  return customFetch<AssistantProviderCheck>(getVerifyAssistantProviderUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getVerifyAssistantProviderMutationKey = () => ['verifyAssistantProvider'] as const;
+
+export const getVerifyAssistantProviderMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyAssistantProvider>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyAssistantProvider>>, TError,void, TContext> => {
+
+const mutationKey = getVerifyAssistantProviderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyAssistantProvider>>, void> = () => {
+
+
+          return  verifyAssistantProvider(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerifyAssistantProviderMutationResult = NonNullable<Awaited<ReturnType<typeof verifyAssistantProvider>>>
+
+    export type VerifyAssistantProviderMutationError = ErrorType<void>
+
+
+    /**
+ * Performs a minimal model request and returns only a safe connection state; never returns credentials or the model response.
+ * @summary Send a short test request to the configured AI provider
+ */
+export const useVerifyAssistantProvider = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyAssistantProvider>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof verifyAssistantProvider>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getVerifyAssistantProviderMutationOptions(options), queryClient);
+    }
 
 export const getSendAssistantChatUrl = () => {
 

@@ -10,6 +10,8 @@ export * from './assistantChatInput';
 export * from './assistantChatResponse';
 export * from './assistantInputMessage';
 export * from './assistantInputMessageRole';
+export * from './assistantProviderCheck';
+export * from './assistantProviderCheckCode';
 export * from './assistantStatus';
 export * from './assistantToolCall';
 export * from './assistantTranscription';

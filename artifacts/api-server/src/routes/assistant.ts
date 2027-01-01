@@ -6,6 +6,11 @@ import {
 import type { z } from "zod";
 import type OpenAI from "openai";
 import { Buffer } from "node:buffer";
+import {
+  assistantProviderCheckResult,
+  hasOpenAIIntegration,
+  type AssistantProviderCheckCode,
+} from "../lib/assistant-config";
 
 const router: IRouter = Router();
 
@@ -105,20 +110,60 @@ function limitByIp(max: number, windowMs: number) {
   return middleware;
 }
 
-function integrationAvailable() {
-  return Boolean(
-    process.env.AI_INTEGRATIONS_OPENAI_API_KEY &&
-    process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-  );
+function safeProviderErrorMetadata(error: unknown) {
+  if (typeof error !== "object" || error === null) return {};
+  const record = error as Record<string, unknown>;
+  const safeToken = (value: unknown) =>
+    typeof value === "string" && /^[a-zA-Z0-9_.:[\]-]{1,80}$/.test(value)
+      ? value
+      : undefined;
+  return {
+    providerStatus: typeof record.status === "number" ? record.status : undefined,
+    providerCode: safeToken(record.code),
+    providerParam: safeToken(record.param),
+  };
 }
 
 router.get("/assistant/status", (_req, res) => {
   res.json({
-    available: integrationAvailable(),
+    available: hasOpenAIIntegration(),
     provider: "OpenAI عبر تكامل Replit",
     chatModel: CHAT_MODEL,
     transcriptionModel: TRANSCRIPTION_MODEL,
   });
+});
+
+router.post("/assistant/verify", limitByIp(3, 60_000), async (req, res) => {
+  if (!hasOpenAIIntegration()) {
+    res.json(assistantProviderCheckResult("missing_configuration"));
+    return;
+  }
+
+  try {
+    const { openai } = await import("@workspace/integrations-openai-ai-server");
+    const completion = await openai.chat.completions.create({
+      model: CHAT_MODEL,
+      max_completion_tokens: 8192,
+      reasoning_effort: "none",
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: "أجب بكلمة واحدة فقط: متصل" },
+      ],
+      tools: BASE_TOOLS,
+      parallel_tool_calls: false,
+    });
+    const code: AssistantProviderCheckCode =
+      completion.choices[0]?.message?.content?.trim()
+        ? "ready"
+        : "empty_response";
+    res.json(assistantProviderCheckResult(code));
+  } catch (error) {
+    const status = typeof error === "object" && error !== null && "status" in error
+      ? Number(error.status)
+      : 0;
+    req.log?.error({ providerStatus: status || undefined }, "Assistant provider verification failed");
+    res.json(assistantProviderCheckResult(status === 429 ? "rate_limited" : "provider_unavailable"));
+  }
 });
 
 router.post("/assistant/chat", limitByIp(20, 60_000), async (req, res) => {
@@ -127,7 +172,7 @@ router.post("/assistant/chat", limitByIp(20, 60_000), async (req, res) => {
     res.status(400).json({ message: "صيغة المحادثة غير صالحة." });
     return;
   }
-  if (!integrationAvailable()) {
+  if (!hasOpenAIIntegration()) {
     res.status(503).json({ message: "خدمة الذكاء الاصطناعي غير مهيأة على الخادم." });
     return;
   }
@@ -172,6 +217,7 @@ router.post("/assistant/chat", limitByIp(20, 60_000), async (req, res) => {
     const completion = await openai.chat.completions.create({
       model: CHAT_MODEL,
       max_completion_tokens: 2048,
+      reasoning_effort: "none",
       messages,
       tools: body.screenControlsAvailable ? [...BASE_TOOLS, ...SCREEN_TOOLS] : BASE_TOOLS,
       parallel_tool_calls: false,
@@ -190,10 +236,9 @@ router.post("/assistant/chat", limitByIp(20, 60_000), async (req, res) => {
       ),
     });
   } catch (error) {
-    const status = typeof error === "object" && error !== null && "status" in error
-      ? Number(error.status)
-      : 0;
-    req.log?.error({ providerStatus: status || undefined }, "Assistant chat provider request failed");
+    const metadata = safeProviderErrorMetadata(error);
+    const status = metadata.providerStatus ?? 0;
+    req.log?.error(metadata, "Assistant chat provider request failed");
     res.status(status === 429 ? 503 : 502).json({
       message: status === 429
         ? "بلغت خدمة الذكاء الاصطناعي حد الاستخدام أو لا يتوفر رصيد كافٍ."
@@ -208,7 +253,7 @@ router.post("/assistant/transcribe", limitByIp(8, 60 * 60_000), async (req, res)
     res.status(400).json({ message: "ملف الصوت أو صيغته غير صالحة." });
     return;
   }
-  if (!integrationAvailable()) {
+  if (!hasOpenAIIntegration()) {
     res.status(503).json({ message: "تحويل الصوت غير مهيأ على الخادم." });
     return;
   }
@@ -225,10 +270,9 @@ router.post("/assistant/transcribe", limitByIp(8, 60 * 60_000), async (req, res)
     const text = await speechToText(audio, body.format, "ar");
     res.json({ text: text.trim() });
   } catch (error) {
-    const status = typeof error === "object" && error !== null && "status" in error
-      ? Number(error.status)
-      : 0;
-    req.log?.error({ providerStatus: status || undefined }, "Assistant transcription provider request failed");
+    const metadata = safeProviderErrorMetadata(error);
+    const status = metadata.providerStatus ?? 0;
+    req.log?.error(metadata, "Assistant transcription provider request failed");
     res.status(status === 429 ? 503 : 502).json({
       message: status === 429
         ? "بلغت خدمة تحويل الصوت حد الاستخدام أو لا يتوفر رصيد كافٍ."

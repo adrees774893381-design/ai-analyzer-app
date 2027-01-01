@@ -29,6 +29,17 @@ export const GetAssistantStatusResponse = zod.object({
 
 
 /**
+ * Performs a minimal model request and returns only a safe connection state; never returns credentials or the model response.
+ * @summary Send a short test request to the configured AI provider
+ */
+export const VerifyAssistantProviderResponse = zod.object({
+  "configured": zod.boolean(),
+  "reachable": zod.boolean(),
+  "code": zod.enum(['ready', 'missing_configuration', 'provider_unavailable', 'rate_limited', 'empty_response'])
+})
+
+
+/**
  * @summary Send a chat turn to the configured assistant
  */
 export const sendAssistantChatBodyMessagesItemContentMax = 12000;

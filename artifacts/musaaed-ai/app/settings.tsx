@@ -17,6 +17,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const {
     assistantStatus, statusLoading, statusError, refreshStatus,
+    providerCheck, providerCheckLoading, providerCheckError, verifyProvider,
   } = useAssistant();
   const [message, setMessage] = useState('');
   const [enabled, setEnabled] = useState(isServiceEnabled);
@@ -82,10 +83,26 @@ export default function SettingsScreen() {
             ) : null}
             {statusError ? <T style={{ color: c.destructive }}>{statusError}</T> : null}
             <T muted style={styles.small}>
-              هذه الحالة تتحقق من إعداد الخادم فقط، ولا تختبر استجابة النموذج. يظهر نجاح الاتصال الفعلي بعد إرسال طلب.
+              فحص الإعداد لا يرسل طلبًا إلى النموذج. اختبار المزوّد أدناه يرسل طلبًا قصيرًا وقد يُحتسب ضمن استخدام الخدمة.
             </T>
           </View>
           <Button title={statusLoading ? 'جارٍ الفحص…' : 'فحص اتصال الخادم'} onPress={refreshStatus} disabled={statusLoading} />
+          {providerCheck ? (
+            <T style={{ color: providerCheck.reachable ? c.primary : c.destructive }}>
+              {providerCheck.code === 'ready' ? 'نجح طلب الاختبار ووصل رد من المزوّد.'
+                : providerCheck.code === 'missing_configuration' ? 'تكامل OpenAI غير مُهيّأ على الخادم.'
+                  : providerCheck.code === 'rate_limited' ? 'حدّ المزوّد من الطلبات؛ حاول لاحقًا.'
+                    : providerCheck.code === 'empty_response' ? 'وصل الطلب دون محتوى رد.'
+                      : 'تعذر على الخادم الوصول إلى المزوّد.'}
+            </T>
+          ) : null}
+          {providerCheckError ? <T style={{ color: c.destructive }}>{providerCheckError}</T> : null}
+          <Button
+            title={providerCheckLoading ? 'جارٍ اختبار المزوّد…' : 'اختبار استجابة المزوّد'}
+            onPress={verifyProvider}
+            disabled={providerCheckLoading || statusLoading || !assistantStatus?.available}
+            variant="secondary"
+          />
           {hasLegacyProviderSettings ? (
             <Button title="حذف مفتاح وإعداد قديم من هذا الجهاز" variant="secondary" onPress={clearLegacyProviderKey} />
           ) : null}

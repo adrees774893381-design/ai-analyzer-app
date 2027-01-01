@@ -38,6 +38,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AssistantStatus"
+  /assistant/verify:
+    post:
+      operationId: verifyAssistantProvider
+      tags: [assistant]
+      summary: Send a short test request to the configured AI provider
+      description: Performs a minimal model request and returns only a safe connection state; never returns credentials or the model response.
+      responses:
+        "200":
+          description: Provider verification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantProviderCheck"
+        "429":
+          description: Verification rate limit reached
   /assistant/chat:
     post:
       operationId: sendAssistantChat
@@ -107,6 +122,17 @@ components:
         transcriptionModel:
           type: string
       required: [available, provider, chatModel, transcriptionModel]
+    AssistantProviderCheck:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        reachable:
+          type: boolean
+        code:
+          type: string
+          enum: [ready, missing_configuration, provider_unavailable, rate_limited, empty_response]
+      required: [configured, reachable, code]
     AssistantToolCall:
       type: object
       properties:

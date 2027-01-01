@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { getAssistantStatus, sendAssistantChat } from '@workspace/api-client-react';
-import type { AssistantInputMessage, AssistantStatus } from '@workspace/api-client-react';
+import { getAssistantStatus, sendAssistantChat, verifyAssistantProvider } from '@workspace/api-client-react';
+import type { AssistantInputMessage, AssistantProviderCheck, AssistantStatus } from '@workspace/api-client-react';
 
 import { parseLocalCommand } from '@/lib/commands';
 import { execute, installedApps, isServiceEnabled } from '@/lib/device';
@@ -30,7 +30,11 @@ type Value = {
   assistantStatus: AssistantStatus | null;
   statusLoading: boolean;
   statusError: string;
+  providerCheck: AssistantProviderCheck | null;
+  providerCheckLoading: boolean;
+  providerCheckError: string;
   refreshStatus(): Promise<void>;
+  verifyProvider(): Promise<void>;
   send(text: string): Promise<void>;
   decide(approved: boolean): void;
   cancel(): void;
@@ -55,6 +59,9 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const [assistantStatus, setAssistantStatus] = useState<AssistantStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState('');
+  const [providerCheck, setProviderCheck] = useState<AssistantProviderCheck | null>(null);
+  const [providerCheckLoading, setProviderCheckLoading] = useState(false);
+  const [providerCheckError, setProviderCheckError] = useState('');
   const pending = useRef<((ok: boolean) => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
   const running = useRef(false);
@@ -69,6 +76,19 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       setStatusError('تعذر الوصول إلى خادم مساعد. تحقق من اتصال الشبكة ورابط الخادم.');
     } finally {
       setStatusLoading(false);
+    }
+  }, []);
+
+  const verifyProvider = useCallback(async () => {
+    setProviderCheckLoading(true);
+    setProviderCheckError('');
+    try {
+      setProviderCheck(await verifyAssistantProvider());
+    } catch {
+      setProviderCheck(null);
+      setProviderCheckError('تعذر إجراء اختبار المزوّد. تحقق من اتصال الخادم وحاول مجددًا.');
+    } finally {
+      setProviderCheckLoading(false);
     }
   }, []);
 
@@ -228,7 +248,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: Value = {
-    ready, conversations, current, busy, assistantStatus, statusLoading, statusError, refreshStatus, send, cancel,
+    ready, conversations, current, busy, assistantStatus, statusLoading, statusError,
+    providerCheck, providerCheckLoading, providerCheckError, refreshStatus, verifyProvider, send, cancel,
     decide: (approved) => pending.current?.(approved),
     newChat: () => { if (!running.current) setCurrent(emptyChat()); },
     openChat: (id) => {
