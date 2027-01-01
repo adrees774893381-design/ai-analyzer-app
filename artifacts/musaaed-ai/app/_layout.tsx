@@ -1,0 +1,52 @@
+import {
+  IBMPlexSansArabic_400Regular,
+  IBMPlexSansArabic_500Medium,
+  IBMPlexSansArabic_700Bold,
+  useFonts,
+} from '@expo-google-fonts/ibm-plex-sans-arabic';
+import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { I18nManager } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { AssistantProvider } from '@/contexts/AssistantContext';
+import { useColors } from '@/hooks/useColors';
+
+// Layouts set right-to-left explicitly, so stop Arabic phones mirroring them back.
+I18nManager.allowRTL(false);
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const c = useColors();
+  const [fontsLoaded, fontError] = useFonts({
+    IBMPlexSansArabic_400Regular,
+    IBMPlexSansArabic_500Medium,
+    IBMPlexSansArabic_700Bold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) SplashScreen.hideAsync();
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) return null;
+
+  return (
+    <SafeAreaProvider>
+      <ErrorBoundary>
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>
+          <KeyboardProvider>
+            <AssistantProvider>
+              <StatusBar style="auto" />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }} />
+            </AssistantProvider>
+          </KeyboardProvider>
+        </GestureHandlerRootView>
+      </ErrorBoundary>
+    </SafeAreaProvider>
+  );
+}

@@ -1,0 +1,207 @@
+import { Feather } from '@expo/vector-icons';
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button, font, Header, IconButton, T } from '@/components/ui';
+import { useAssistant, type Message, type Step } from '@/contexts/AssistantContext';
+import { useColors } from '@/hooks/useColors';
+import { openSettingsPage } from '@/lib/device';
+import { transcribe } from '@/lib/provider';
+
+const STATUS = { thinking: 'يفكّر', waiting: 'بانتظار موافقتك', running: 'قيد التنفيذ', done: 'اكتملت', failed: 'تعذرت', cancelled: 'أُلغيت' };
+const STEP_ICON = { waiting: 'shield', running: 'loader', done: 'check-circle', failed: 'alert-circle', rejected: 'x-circle' } as const;
+const SUGGESTIONS = ['افتح يوتيوب', 'ابحث عن مواقيت الصلاة في صنعاء', 'جهّز رسالة لصديقي أنني سأتأخر'];
+
+function StepRow({ step }: { step: Step }) {
+  const c = useColors();
+  const { decide } = useAssistant();
+  const tone = step.status === 'done' ? c.primary : step.status === 'failed' ? c.destructive : c.accent;
+  return (
+    <View style={[styles.step, { borderColor: step.status === 'waiting' ? c.accent : c.border }]}>
+      <View style={styles.row}>
+        <Feather name={STEP_ICON[step.status]} size={18} color={tone} />
+        <T weight="medium" style={styles.flex}>{step.label}</T>
+      </View>
+      {step.note ? <T muted style={styles.small}>{step.note}</T> : null}
+      {step.status === 'waiting' ? (
+        <>
+          {step.warning ? <T style={[styles.small, { color: c.accent }]}>{step.warning}</T> : null}
+          <View style={styles.row}>
+            <View style={styles.flex}><Button title="أوافق، نفّذ" onPress={() => decide(true)} /></View>
+            <View style={styles.flex}><Button title="رفض" variant="secondary" onPress={() => decide(false)} /></View>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function Bubble({ message }: { message: Message }) {
+  const c = useColors();
+  if (message.role === 'user') {
+    return (
+      <View style={[styles.user, { backgroundColor: c.primary }]}>
+        <T style={{ color: c.primaryForeground }}>{message.text}</T>
+      </View>
+    );
+  }
+  const active = message.status === 'thinking' || message.status === 'running';
+  return (
+    <View style={[styles.reply, { backgroundColor: c.card, borderColor: c.border }]}>
+      {message.status ? (
+        <View style={styles.row}>
+          {active ? <ActivityIndicator size="small" color={c.primary} /> : null}
+          <T muted style={styles.small}>{STATUS[message.status]}</T>
+        </View>
+      ) : null}
+      {message.steps?.map((s) => <StepRow key={s.id} step={s} />)}
+      {message.text ? <T selectable>{message.text}</T> : null}
+    </View>
+  );
+}
+
+export default function ChatScreen() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { ready, current, busy, config, send, cancel, newChat } = useAssistant();
+  const [draft, setDraft] = useState('');
+  const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recording = useRef(false);
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const stopRecording = async () => {
+    if (!recording.current) return;
+    recording.current = false;
+    if (timer.current) clearTimeout(timer.current);
+    setVoice('transcribing');
+    try {
+      await recorder.stop();
+      await setAudioModeAsync({ allowsRecording: false });
+      if (!recorder.uri) throw new Error('لم يُحفظ التسجيل.');
+      const text = await transcribe(config, recorder.uri);
+      if (text) setDraft((d) => (d ? `${d} ${text}` : text));
+      else setNotice({ text: 'لم أسمع كلامًا واضحًا.' });
+    } catch (e) {
+      setNotice({ text: e instanceof Error && /[\u0600-\u06FF]/.test(e.message) ? e.message : 'تعذر تحويل الصوت إلى نص.' });
+    }
+    setVoice('idle');
+  };
+
+  const startRecording = async () => {
+    setNotice(null);
+    if (Platform.OS === 'web') return setNotice({ text: 'الإدخال الصوتي يعمل على الهاتف فقط.' });
+    if (!config.apiKey) return setNotice({ text: 'الصوت يحتاج مفتاح API لمزوّد يدعم تحويل الكلام. أضفه من الإعدادات.' });
+    try {
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        return setNotice({ text: 'اسمح باستخدام الميكروفون لتسجيل أمرك.', settings: !permission.canAskAgain });
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      recording.current = true;
+      setVoice('recording');
+      timer.current = setTimeout(stopRecording, 60000);
+    } catch {
+      setNotice({ text: 'تعذر بدء التسجيل.' });
+    }
+  };
+
+  const submit = (text: string) => {
+    if (busy || !ready || !text.trim()) return;
+    setDraft('');
+    setNotice(null);
+    send(text);
+  };
+
+  const data = [...current.messages].reverse();
+
+  return (
+    <View style={[styles.flex, { backgroundColor: c.background }]}>
+      <Header title="مساعد" actions={
+        <>
+          <IconButton icon="edit" label="محادثة جديدة" onPress={newChat} disabled={busy} />
+          <IconButton icon="clock" label="السجل" onPress={() => router.push('/history')} />
+          <IconButton icon="settings" label="الإعدادات" onPress={() => router.push('/settings')} />
+        </>
+      } />
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        {data.length === 0 ? (
+          <View style={styles.empty}>
+            <Image source={require('@/assets/images/icon.png')} style={styles.logo} />
+            <T weight="bold" style={styles.greeting}>كيف أساعدك؟</T>
+            <T muted style={styles.center}>اكتب أو سجّل أمرًا. أطلب موافقتك قبل أي إجراء مهم.</T>
+            {SUGGESTIONS.map((s) => (
+              <Pressable key={s} onPress={() => setDraft(s)} style={({ pressed }) => [styles.chip, { borderColor: c.border, backgroundColor: c.card, opacity: pressed ? 0.6 : 1 }]}>
+                <T>{s}</T>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <FlatList
+            inverted data={data} keyExtractor={(m) => m.id}
+            renderItem={({ item }) => <Bubble message={item} />}
+            contentContainerStyle={styles.list}
+            keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" />
+        )}
+        <View style={[styles.composer, { borderTopColor: c.border, paddingBottom: (Platform.OS === 'web' ? 34 : insets.bottom) + 8 }]}>
+          {notice ? (
+            <View style={styles.row}>
+              <T style={[styles.flex, styles.small, { color: c.accent }]}>{notice.text}</T>
+              {notice.settings ? <Button title="الإعدادات" variant="secondary" onPress={() => openSettingsPage('app').catch(() => {})} /> : null}
+            </View>
+          ) : null}
+          {voice !== 'idle' ? <T muted style={styles.small}>{voice === 'recording' ? 'أستمع... اضغط للإيقاف (حتى دقيقة)' : 'أحوّل الصوت إلى نص...'}</T> : null}
+          <View style={styles.inputRow}>
+            <TextInput
+              testID="command-input" value={draft} onChangeText={setDraft} multiline
+              placeholder="اكتب أمرك هنا" placeholderTextColor={c.mutedForeground}
+              style={[styles.input, { color: c.foreground, backgroundColor: c.card, borderColor: c.border }]} />
+            <Pressable
+              accessibilityRole="button" accessibilityLabel={voice === 'recording' ? 'إيقاف التسجيل' : 'تسجيل صوتي'}
+              disabled={voice === 'transcribing'} onPress={voice === 'recording' ? stopRecording : startRecording}
+              style={[styles.round, { backgroundColor: voice === 'recording' ? c.destructive : c.secondary }]}>
+              {voice === 'transcribing' ? <ActivityIndicator color={c.primary} />
+                : <Feather name={voice === 'recording' ? 'square' : 'mic'} size={20} color={voice === 'recording' ? c.destructiveForeground : c.secondaryForeground} />}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button" accessibilityLabel={busy ? 'إلغاء المهمة' : 'إرسال'}
+              disabled={!busy && (!draft.trim() || !ready)} onPress={busy ? cancel : () => submit(draft)}
+              style={[styles.round, { backgroundColor: busy ? c.accent : c.primary, opacity: !busy && !draft.trim() ? 0.4 : 1 }]}>
+              <Feather name={busy ? 'x' : 'arrow-up'} size={22} color={busy ? c.accentForeground : c.primaryForeground} />
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8 },
+  small: { fontSize: 13, lineHeight: 21 },
+  center: { textAlign: 'center' },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
+  logo: { width: 84, height: 84, borderRadius: 22 },
+  greeting: { fontSize: 24, lineHeight: 38, textAlign: 'center' },
+  chip: { alignSelf: 'stretch', borderWidth: 1, borderRadius: 14, padding: 12 },
+  list: { padding: 14, gap: 12 },
+  user: { alignSelf: 'flex-start', maxWidth: '85%', borderRadius: 18, borderTopLeftRadius: 4, paddingHorizontal: 14, paddingVertical: 10 },
+  reply: { alignSelf: 'flex-end', width: '92%', borderWidth: 1, borderRadius: 18, borderTopRightRadius: 4, padding: 12, gap: 8 },
+  step: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 8 },
+  composer: { paddingHorizontal: 12, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  inputRow: { flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8 },
+  input: { flex: 1, minHeight: 48, maxHeight: 120, borderWidth: 1, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, fontFamily: font.regular, fontSize: 15, textAlign: 'right', writingDirection: 'rtl' },
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+});

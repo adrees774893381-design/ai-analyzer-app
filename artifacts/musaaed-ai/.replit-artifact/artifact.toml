@@ -1,0 +1,24 @@
+kind = "mobile"
+previewPath = "/mobile/"
+title = "MUSAAED AI"
+description = "An Arabic-first personal AI assistant for typed and voice requests, task progress, and Android-supported actions with explicit user control."
+version = "1.0.0"
+id = "artifacts/musaaed-ai"
+router = "expo-domain"
+
+[[services]]
+name = "expo"
+ensurePreviewReachable = "/status"
+paths = [ "/mobile/" ]
+localPort = 22882
+
+[services.development]
+run = "pnpm --filter @workspace/musaaed-ai run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/musaaed-ai", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/musaaed-ai", "run", "serve" ]
+
+[services.env]
+PORT = "22882"
+BASE_PATH = "/mobile/"

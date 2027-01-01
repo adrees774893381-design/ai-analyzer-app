@@ -1,0 +1,29 @@
+name: Build MUSAAED Android APK
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec expo prebuild --platform android --no-install
+        working-directory: artifacts/musaaed-ai
+      - run: ./gradlew assembleRelease --no-daemon
+        working-directory: artifacts/musaaed-ai/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musaaed-ai-apk
+          path: artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
