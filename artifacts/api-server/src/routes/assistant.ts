@@ -17,9 +17,8 @@ const router: IRouter = Router();
 
 type TranscriptionBody = z.infer<typeof TranscribeAssistantAudioBody>;
 
-const buckets = new Map<string, { count: number; resetAt: number }>();
-
 function limitByIp(max: number, windowMs: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
   const middleware: RequestHandler = (req, res, next) => {
     const now = Date.now();
     const key = req.ip || "unknown";

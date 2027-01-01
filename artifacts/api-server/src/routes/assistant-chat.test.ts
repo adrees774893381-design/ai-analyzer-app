@@ -49,6 +49,7 @@ test("Responses request builder maps conversation and tools without reasoning_ef
   });
 
   assert.equal(request.model, "gpt-6.1-sol");
+  assert.equal(request.store, false);
   assert.equal(Object.hasOwn(request, "reasoning_effort"), false);
   assert.equal(request.parallel_tool_calls, false);
   assert.ok(Array.isArray(request.input));

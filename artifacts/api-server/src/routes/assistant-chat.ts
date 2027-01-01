@@ -110,6 +110,7 @@ export function buildAssistantResponseRequest(
 
   return {
     model: CHAT_MODEL,
+    store: false,
     max_output_tokens: 8192,
     instructions: SYSTEM_PROMPT,
     input,

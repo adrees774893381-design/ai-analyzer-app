@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 60
     env:
       EXPO_PUBLIC_API_BASE_URL: ${{ inputs.api_base_url }}
+      CI: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -25,20 +26,33 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install Android toolchain for React Native 0.88
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm --filter @workspace/musaaed-ai run test
       - run: pnpm --filter @workspace/api-server run test
       - run: pnpm --filter @workspace/api-server run build
+      - name: Check Android profile and local Expo module
+        working-directory: artifacts/musaaed-ai
+        run: node scripts/check-android.cjs
       - run: pnpm exec expo prebuild --platform android --no-install
         working-directory: artifacts/musaaed-ai
-      - run: ./gradlew assembleRelease --no-daemon
+      - run: bash gradlew :app:assembleRelease --no-daemon --max-workers=2
         working-directory: artifacts/musaaed-ai/android
-      - name: Verify APK output
+      - name: Verify APK signature, package, service and embedded JS
         run: |
-          test -s artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk
-          sha256sum artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk
+          apk=artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          test "$(apkanalyzer manifest application-id "$apk")" = com.musaaed.ai
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/manifest.xml"
+          grep -Fq 'expo.modules.musaaed.MusaaedAccessibilityService' "$RUNNER_TEMP/manifest.xml"
+          grep -Fq 'android.permission.RECORD_AUDIO' "$RUNNER_TEMP/manifest.xml"
+          unzip -t "$apk" assets/index.android.bundle
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: musaaed-ai-apk
