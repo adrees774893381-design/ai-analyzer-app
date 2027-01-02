@@ -6,19 +6,33 @@ workflows:
       node: "24"
       java: "21"
       ndk: "27.1.12297006"
+      vars:
+        ANDROID_COMPILE_SDK: "37"
+        ANDROID_BUILD_TOOLS_VERSION: "37.0.0"
+        ANDROID_NDK_VERSION: "27.1.12297006"
     scripts:
       - name: Install Android SDK components
         script: |
           set -euo pipefail
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            echo "Android SDK command-line tools (sdkmanager) are not available on this Codemagic build machine."
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ]; then
+            echo "Codemagic did not expose ANDROID_HOME or ANDROID_SDK_ROOT."
             exit 1
           fi
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --channel=3 \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
-            "ndk;27.1.12297006"
+          export ANDROID_HOME="$sdk_root"
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null
+          fi
+          curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+          export PATH="$HOME/.local/bin:$PATH"
+          android --version
+          android --sdk="$ANDROID_HOME" sdk install --canary \
+            "platforms/android-${ANDROID_COMPILE_SDK}" \
+            "build-tools/${ANDROID_BUILD_TOOLS_VERSION}" \
+            "ndk/${ANDROID_NDK_VERSION}"
+          test -d "$ANDROID_HOME/platforms/android-${ANDROID_COMPILE_SDK}"
+          test -x "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
+          test -d "$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}"
 
       - name: Install workspace dependencies from the lockfile
         script: |
@@ -102,10 +116,10 @@ workflows:
             echo "Gradle completed without producing the expected APK: $apk"
             exit 1
           }
-          if command -v apksigner >/dev/null 2>&1; then
-            apksigner verify "$apk"
-          elif [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]; then
-            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          apksigner="$sdk_root/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner"
+          if [ -x "$apksigner" ]; then
+            "$apksigner" verify "$apk"
           else
             echo "Could not locate apksigner to verify the test APK."
             exit 1
