@@ -5,6 +5,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/ibm-plex-sans-arabic';
 import { Stack } from 'expo-router';
+import { Head } from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
@@ -50,6 +51,13 @@ export default function RootLayout() {
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>
           <KeyboardProvider>
             <AssistantProvider>
+              <Head>
+                <title>مساعد</title>
+                <meta name="description" content="مساعدك الذكي… معك أينما كنت" />
+                <meta property="og:title" content="مساعد" />
+                <meta property="og:description" content="مساعدك الذكي… معك أينما كنت" />
+                <meta property="og:locale" content="ar" />
+              </Head>
               <StatusBar style="auto" />
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }} />
             </AssistantProvider>

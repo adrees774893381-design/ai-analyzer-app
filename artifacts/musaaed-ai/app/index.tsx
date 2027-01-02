@@ -147,7 +147,7 @@ export default function ChatScreen() {
 
   return (
     <View style={[styles.flex, { backgroundColor: c.background }]}>
-      <Header title="ادريس القراضي" actions={
+      <Header title="مساعد" actions={
         <>
           <IconButton icon="edit" label="محادثة جديدة" onPress={newChat} disabled={busy} />
           <IconButton icon="clock" label="السجل" onPress={() => router.push('/history')} />
@@ -174,6 +174,7 @@ export default function ChatScreen() {
         {data.length === 0 ? (
           <View style={styles.empty}>
             <Image source={require('@/assets/images/icon.png')} style={styles.logo} />
+            <T muted style={[styles.center, styles.tagline]}>مساعدك الذكي… معك أينما كنت</T>
             <T weight="bold" style={styles.greeting}>كيف أساعدك؟</T>
             <T muted style={styles.center}>اكتب أو سجّل أمرًا. أطلب موافقتك قبل أي إجراء مهم.</T>
             {SUGGESTIONS.map((s) => (
@@ -231,6 +232,7 @@ const styles = StyleSheet.create({
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
   logo: { width: 84, height: 84, borderRadius: 22 },
   greeting: { fontSize: 24, lineHeight: 38, textAlign: 'center' },
+  tagline: { fontSize: 14, lineHeight: 22 },
   chip: { alignSelf: 'stretch', borderWidth: 1, borderRadius: 14, padding: 12 },
   list: { padding: 14, gap: 12 },
   user: { alignSelf: 'flex-start', maxWidth: '85%', borderRadius: 18, borderTopLeftRadius: 4, paddingHorizontal: 14, paddingVertical: 10 },

@@ -1,6 +1,7 @@
 {
   "expo": {
-    "name": "ادريس القراضي",
+    "name": "مساعد",
+    "description": "مساعدك الذكي… معك أينما كنت",
     "slug": "musaaed-ai",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -28,6 +29,11 @@
       }
     },
     "web": {
+      "name": "مساعد",
+      "shortName": "مساعد",
+      "description": "مساعدك الذكي… معك أينما كنت",
+      "lang": "ar",
+      "dir": "rtl",
       "favicon": "./assets/images/icon.png",
       "output": "static"
     },
