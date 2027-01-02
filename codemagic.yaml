@@ -15,7 +15,7 @@ workflows:
             exit 1
           fi
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager \
+          sdkmanager --channel=3 \
             "platforms;android-37" \
             "build-tools;37.0.0" \
             "ndk;27.1.12297006"
