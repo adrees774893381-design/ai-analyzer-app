@@ -8,12 +8,14 @@ const read = (...args) => JSON.parse(execFileSync('pnpm', ['exec', ...args, '--j
 }));
 
 const origin = process.env.EXPO_PUBLIC_API_BASE_URL;
-if (origin) {
-  assert.ok(/^https:\/\/[^/?#@\\\s]+$/.test(origin) && new URL(origin).origin === origin,
-    'Expected only an HTTPS origin without credentials, path or trailing slash.');
-} else {
-  console.warn('No API origin supplied: standalone chat and transcription need a reachable API.');
-}
+assert.ok(
+  origin,
+  'EXPO_PUBLIC_API_BASE_URL is required; refusing to build an APK with a relative API path.',
+);
+assert.ok(
+  /^https:\/\/[^/?#@\\\s]+$/.test(origin) && new URL(origin).origin === origin,
+  'Expected only an HTTPS API origin without credentials, path or trailing slash.',
+);
 assert.equal(profile.distribution, 'internal');
 assert.equal(profile.android.buildType, 'apk');
 const config = read('expo', 'config');

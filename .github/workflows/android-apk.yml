@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "Optional HTTPS origin for a separately hosted ادريس القراضي API (no /api suffix). Without it, AI requests will be unavailable in the APK."
-        required: false
+        description: "HTTPS origin for the deployed مساعد API (no /api suffix)."
+        required: true
         type: string
-        default: ""
+        default: "https://musaaed-ai.replit.app"
 permissions:
   contents: read
 jobs:
@@ -22,6 +22,15 @@ jobs:
       ANDROID_NDK_VERSION: "27.1.12297006"
     steps:
       - uses: actions/checkout@v4
+      - name: Verify production API is reachable
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPO_PUBLIC_API_BASE_URL:-}" ]; then
+            echo "EXPO_PUBLIC_API_BASE_URL is required; refusing to build an APK with a relative API path."
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 20 \
+            "${EXPO_PUBLIC_API_BASE_URL%/}/api/healthz"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
