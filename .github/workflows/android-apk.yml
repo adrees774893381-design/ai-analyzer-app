@@ -1,9 +1,9 @@
-name: Build MUSAAED Android APK
+name: Build Android APK — ادريس القراضي
 on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "Optional HTTPS origin for a separately hosted MUSAAED API (no /api suffix). Without it, AI requests will be unavailable in the APK."
+        description: "Optional HTTPS origin for a separately hosted ادريس القراضي API (no /api suffix). Without it, AI requests will be unavailable in the APK."
         required: false
         type: string
         default: ""
@@ -55,6 +55,6 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: musaaed-ai-apk
+          name: idrees-alqaradhi-apk
           path: artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

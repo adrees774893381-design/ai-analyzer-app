@@ -147,7 +147,7 @@ export default function ChatScreen() {
 
   return (
     <View style={[styles.flex, { backgroundColor: c.background }]}>
-      <Header title="مساعد – MUSAAED AI" actions={
+      <Header title="ادريس القراضي" actions={
         <>
           <IconButton icon="edit" label="محادثة جديدة" onPress={newChat} disabled={busy} />
           <IconButton icon="clock" label="السجل" onPress={() => router.push('/history')} />

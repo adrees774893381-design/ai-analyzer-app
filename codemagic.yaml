@@ -1,6 +1,6 @@
 workflows:
   musaaed-android-test-apk:
-    name: MUSAAED AI - Android test APK
+    name: ادريس القراضي - Android test APK
     max_build_duration: 90
     environment:
       node: "24"
@@ -97,7 +97,7 @@ workflows:
         script: |
           set -euo pipefail
           apk="artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk"
-          test_apk="artifacts/musaaed-ai/android/app/build/outputs/apk/release/musaaed-ai-test-debug-signed.apk"
+          test_apk="artifacts/musaaed-ai/android/app/build/outputs/apk/release/idrees-alqaradhi-test-debug-signed.apk"
           test -s "$apk" || {
             echo "Gradle completed without producing the expected APK: $apk"
             exit 1
@@ -115,4 +115,4 @@ workflows:
           sha256sum "$test_apk"
 
     artifacts:
-      - artifacts/musaaed-ai/android/app/build/outputs/apk/release/musaaed-ai-test-debug-signed.apk
+      - artifacts/musaaed-ai/android/app/build/outputs/apk/release/idrees-alqaradhi-test-debug-signed.apk
