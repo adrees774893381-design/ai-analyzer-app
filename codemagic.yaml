@@ -1,0 +1,118 @@
+workflows:
+  musaaed-android-test-apk:
+    name: MUSAAED AI - Android test APK
+    max_build_duration: 90
+    environment:
+      node: "24"
+      java: "21"
+      ndk: "27.1.12297006"
+    scripts:
+      - name: Install Android SDK components
+        script: |
+          set -euo pipefail
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            echo "Android SDK command-line tools (sdkmanager) are not available on this Codemagic build machine."
+            exit 1
+          fi
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;27.1.12297006"
+
+      - name: Install workspace dependencies from the lockfile
+        script: |
+          set -euo pipefail
+          npm install --global pnpm@10.34.7
+          pnpm --version
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck and run existing tests
+        script: |
+          set -euo pipefail
+          pnpm run typecheck
+          pnpm --filter @workspace/musaaed-ai run test
+          pnpm --filter @workspace/api-server run test
+          pnpm --filter @workspace/api-server run build
+
+      - name: Validate Android app configuration and native module
+        script: |
+          set -euo pipefail
+          cd artifacts/musaaed-ai
+          node scripts/check-android.cjs
+
+      - name: Generate the Android project with Expo prebuild
+        script: |
+          set -euo pipefail
+          cd artifacts/musaaed-ai
+          pnpm exec expo prebuild --platform android --no-install
+
+      - name: Require Expo debug signing for this test-only APK
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          gradle_file = Path("artifacts/musaaed-ai/android/app/build.gradle")
+          if not gradle_file.is_file():
+              sys.exit("Android app/build.gradle was not generated; refusing to build an unsigned APK.")
+
+          source = gradle_file.read_text(encoding="utf-8")
+          match = re.search(r"\brelease\s*\{", source)
+          if not match:
+              sys.exit("Could not find the generated release build type; refusing to build without verified signing.")
+
+          start = source.find("{", match.start())
+          depth = 0
+          end = None
+          for index in range(start, len(source)):
+              if source[index] == "{":
+                  depth += 1
+              elif source[index] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = index + 1
+                      break
+
+          release_block = source[start:end] if end is not None else ""
+          if not re.search(r"\bsigningConfig\s*=?\s*signingConfigs\.debug\b", release_block):
+              sys.exit(
+                  "This workflow only creates a debug-signed test APK. "
+                  "Expo did not configure debug signing for the release variant; "
+                  "no signing secrets or store certificates are configured, so the build was stopped."
+              )
+
+          print("Verified debug signing for the release variant. This APK is for testing only, not store release.")
+          PY
+
+      - name: Build the debug-signed release APK
+        script: |
+          set -euo pipefail
+          cd artifacts/musaaed-ai/android
+          bash gradlew :app:assembleRelease --no-daemon --max-workers=2
+
+      - name: Verify APK output and mark it as test-only
+        script: |
+          set -euo pipefail
+          apk="artifacts/musaaed-ai/android/app/build/outputs/apk/release/app-release.apk"
+          test_apk="artifacts/musaaed-ai/android/app/build/outputs/apk/release/musaaed-ai-test-debug-signed.apk"
+          test -s "$apk" || {
+            echo "Gradle completed without producing the expected APK: $apk"
+            exit 1
+          }
+          if command -v apksigner >/dev/null 2>&1; then
+            apksigner verify "$apk"
+          elif [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]; then
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          else
+            echo "Could not locate apksigner to verify the test APK."
+            exit 1
+          fi
+          mv "$apk" "$test_apk"
+          echo "Verified test-only APK: $test_apk"
+          sha256sum "$test_apk"
+
+    artifacts:
+      - artifacts/musaaed-ai/android/app/build/outputs/apk/release/musaaed-ai-test-debug-signed.apk
